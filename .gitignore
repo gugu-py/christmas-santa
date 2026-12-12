@@ -1,0 +1,9 @@
+# Build output (created by ./deploy.sh)
+dist/
+
+# Wrangler local state and dependencies
+.wrangler/
+node_modules/
+
+# Original source archive
+*.zip

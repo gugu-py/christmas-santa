@@ -139,6 +139,12 @@ body {
   transition: border-color 0.35s ease, background 0.35s ease, color 0.35s ease, box-shadow 0.35s ease;
 }
 
+.overlay .sound {
+  width: auto;
+  gap: 0.5rem;
+  padding-inline: 0.8rem;
+}
+
 .sound:hover {
   border-color: rgba(232, 205, 152, 0.45);
   background: rgba(20, 30, 48, 0.5);

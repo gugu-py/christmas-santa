@@ -6,6 +6,6 @@ cd "$(dirname "$0")"
 rm -rf dist
 mkdir -p dist
 cp index.html style.css script.js santa-face-data.js santa-face.png santa-face.webp dist/
-cp -r vendor dist/
+cp -r audio vendor sound.js dist/
 
 npx --yes wrangler deploy

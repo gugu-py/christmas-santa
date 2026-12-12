@@ -10,7 +10,7 @@
   const canvas = document.getElementById("scene");
   const loader = document.getElementById("loader");
   const fatal = document.getElementById("fatal");
-  const soundBtn = document.getElementById("soundBtn");
+  const sound = window.sceneSound;
 
   const TAU = Math.PI * 2;
 
@@ -2667,7 +2667,7 @@
       if (!gift) return;
 
       gift.openTarget = gift.openTarget > 0.5 ? 0 : 1;
-      if (gift.openTarget) burstSnow(16, event.clientX, event.clientY);
+
     });
 
     /* ---------- falling snow ---------- */
@@ -2739,250 +2739,6 @@
       }
     }
 
-    /* ---------- sound ---------- */
-
-    const notes = {
-      C3: 130.81,
-      D3: 146.83,
-      E3: 164.81,
-      F3: 174.61,
-      G3: 196.0,
-      A3: 220.0,
-      B3: 246.94,
-      C4: 261.63,
-      D4: 293.66,
-      E4: 329.63,
-      F4: 349.23,
-      G4: 392.0,
-      A4: 440.0,
-      B4: 493.88,
-      C5: 523.25,
-      D5: 587.33,
-      E5: 659.25
-    };
-
-    const chords = {
-      C: [notes.C3, notes.E3, notes.G3],
-      F: [notes.F3, notes.A3, notes.C4],
-      G: [notes.G3, notes.B3, notes.D4]
-    };
-
-    // Silent Night — a soft, looping music-box arrangement
-    const carol = [
-      { chord: "C", notes: [["G4", 1], ["A4", 2], ["G4", 1], ["E4", 2]] },
-      { chord: "C", notes: [["G4", 1], ["A4", 2], ["G4", 1], ["E4", 2]] },
-      { chord: "G", notes: [["D5", 1], ["D5", 2], ["B4", 1], ["C5", 2]] },
-      { chord: "C", notes: [["C5", 1], ["G4", 2], ["A4", 1], ["G4", 2]] },
-      { chord: "F", notes: [["A4", 1], ["A4", 2], ["C5", 1], ["B4", 1], ["A4", 1]] },
-      { chord: "C", notes: [["G4", 1], ["A4", 2], ["G4", 1], ["E4", 2]] },
-      { chord: "F", notes: [["A4", 1], ["A4", 2], ["C5", 1], ["B4", 1], ["A4", 1]] },
-      { chord: "C", notes: [["G4", 1], ["A4", 2], ["G4", 1], ["E4", 2]] }
-    ];
-    const beat = 0.62;
-
-    let audio = null;
-    let master = null;
-    let musicOn = false;
-    let voices = [];       // { node, endsAt } for every oscillator in the carol
-    let nextLoopAt = 0;    // audio-clock time the next pass of the carol starts
-    let pumpTimer = 0;
-    let stopTimer = 0;
-
-    const LOOKAHEAD = 2;     // seconds of music kept scheduled ahead of the clock
-    const MAX_VOICES = 900;  // ceiling for tracked oscillators, so the array can't grow forever
-
-    function setSoundUI(on) {
-      soundBtn.setAttribute("aria-pressed", String(on));
-      soundBtn.setAttribute(
-        "aria-label",
-        on ? "Sound on — mute music and voices" : "Sound off — play music and voices"
-      );
-      const label = soundBtn.querySelector(".sound-label");
-      if (label) label.textContent = on ? "sound on" : "sound off";
-    }
-
-    function makeReverbImpulse() {
-      const rate = audio.sampleRate;
-      const length = Math.floor(rate * 2.4);
-      const impulse = audio.createBuffer(2, length, rate);
-
-      for (let channel = 0; channel < 2; channel++) {
-        const data = impulse.getChannelData(channel);
-        for (let i = 0; i < length; i++) {
-          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.6);
-        }
-      }
-      return impulse;
-    }
-
-    function ensureAudio() {
-      if (!audio) {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContextClass) return null;
-        audio = new AudioContextClass();
-
-        master = audio.createGain();
-        master.gain.value = 0;
-        master.connect(audio.destination);
-
-        const convolver = audio.createConvolver();
-        convolver.buffer = makeReverbImpulse();
-        const wet = audio.createGain();
-        wet.gain.value = 0.3;
-        master.connect(convolver);
-        convolver.connect(wet);
-        wet.connect(audio.destination);
-      }
-      if (audio.state === "suspended") audio.resume();
-      return audio;
-    }
-
-    function track(node, endsAt) {
-      voices.push({ node, endsAt });
-      if (voices.length > MAX_VOICES) pruneVoices();
-    }
-
-    function pruneVoices() {
-      if (!audio) return;
-      const now = audio.currentTime;
-      voices = voices.filter((voice) => voice.endsAt > now);
-    }
-
-    function musicBox(frequency, start, duration) {
-      const oscillator = audio.createOscillator();
-      const envelope = audio.createGain();
-      oscillator.type = "sine";
-      oscillator.frequency.setValueAtTime(frequency, start);
-      envelope.gain.setValueAtTime(0.0001, start);
-      envelope.gain.exponentialRampToValueAtTime(0.07, start + 0.015);
-      envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-      oscillator.connect(envelope);
-      envelope.connect(master);
-      oscillator.start(start);
-      oscillator.stop(start + duration + 0.05);
-      track(oscillator, start + duration + 0.05);
-
-      const shimmer = audio.createOscillator();
-      const shimmerGain = audio.createGain();
-      shimmer.type = "sine";
-      shimmer.frequency.setValueAtTime(frequency * 2, start);
-      shimmerGain.gain.setValueAtTime(0.0001, start);
-      shimmerGain.gain.exponentialRampToValueAtTime(0.012, start + 0.02);
-      shimmerGain.gain.exponentialRampToValueAtTime(0.0001, start + duration * 0.7);
-      shimmer.connect(shimmerGain);
-      shimmerGain.connect(master);
-      shimmer.start(start);
-      shimmer.stop(start + duration + 0.05);
-      track(shimmer, start + duration + 0.05);
-    }
-
-    function pad(frequencies, start, duration) {
-      for (const frequency of frequencies) {
-        const oscillator = audio.createOscillator();
-        const envelope = audio.createGain();
-        oscillator.type = "sine";
-        oscillator.frequency.setValueAtTime(frequency, start);
-        envelope.gain.setValueAtTime(0.0001, start);
-        envelope.gain.linearRampToValueAtTime(0.018, start + 0.9);
-        envelope.gain.setValueAtTime(0.018, start + Math.max(1.2, duration - 0.6));
-        envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-        oscillator.connect(envelope);
-        envelope.connect(master);
-        oscillator.start(start);
-        oscillator.stop(start + duration + 0.1);
-        track(oscillator, start + duration + 0.1);
-      }
-    }
-
-    function scheduleCarol(startTime) {
-      let cursor = startTime;
-
-      for (const phrase of carol) {
-        const phraseBeats = phrase.notes.reduce((total, note) => total + note[1], 0);
-        const phraseDuration = phraseBeats * beat;
-        pad(chords[phrase.chord], cursor, phraseDuration);
-
-        for (const [name, beats] of phrase.notes) {
-          const duration = beats * beat;
-          musicBox(notes[name], cursor, duration * 0.92);
-          cursor += duration;
-        }
-      }
-
-      nextLoopAt = cursor;
-    }
-
-    // A single look-ahead pump owns the loop instead of one long setTimeout per
-    // pass: timers are throttled in background tabs, so on wake we compare the
-    // audio clock with the schedule and pick up from "now" instead of the past.
-    function pump() {
-      if (!musicOn || !audio) return;
-      const now = audio.currentTime;
-      if (nextLoopAt < now - 0.05) nextLoopAt = now + 0.2;
-      if (nextLoopAt <= now + LOOKAHEAD) scheduleCarol(nextLoopAt);
-      pruneVoices();
-    }
-
-    function startMusic() {
-      if (!ensureAudio()) return;
-      musicOn = true;
-      setSoundUI(true);
-      const now = audio.currentTime;
-      master.gain.cancelScheduledValues(now);
-      master.gain.setTargetAtTime(0.22, now, 0.3);
-      nextLoopAt = now + 0.25;
-      pump();
-      window.clearInterval(pumpTimer);
-      pumpTimer = window.setInterval(pump, 1000);
-    }
-
-    function stopMusic() {
-      if (!audio || !musicOn) return;
-      musicOn = false;
-      window.clearInterval(pumpTimer);
-      pumpTimer = 0;
-      setSoundUI(false);
-      hushSpeech();
-
-      const now = audio.currentTime;
-      master.gain.cancelScheduledValues(now);
-      master.gain.setTargetAtTime(0.0001, now, 0.25);
-
-      // Snapshot what is sounding right now. Iterating the live array would also
-      // stop notes scheduled by a restart inside the fade, leaving silence.
-      const doomed = voices;
-      voices = [];
-      window.clearTimeout(stopTimer);
-      stopTimer = window.setTimeout(() => {
-        stopTimer = 0;
-        for (const voice of doomed) {
-          try {
-            voice.node.stop();
-          } catch (error) {
-            /* already stopped */
-          }
-        }
-      }, 900);
-    }
-
-    function toggleMusic() {
-      if (musicOn) stopMusic();
-      else {
-        unlockSpeech();
-        startMusic();
-      }
-    }
-
-    soundBtn.addEventListener("click", toggleMusic);
-
-    window.addEventListener("keydown", (event) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.key === "m" || event.key === "M") {
-        event.preventDefault();
-        toggleMusic();
-      }
-    });
-
     /* ---------- resize ---------- */
 
     function onResize() {
@@ -3039,139 +2795,8 @@
     const swingEuler = new THREE.Euler();
     let topperEnergy = 0;
 
-    /* ---------- character voices ---------- */
-
-    const speech = window.speechSynthesis || null;
-    let speechVoices = [];
-    let currentUtterance = null; // Chrome drops queued utterances that get collected
-    let speechPrimed = false;
-    let santaTalking = false;
     let santaEnergy = 0;
     let santaCooldown = 0;
-
-    function refreshSpeechVoices() {
-      if (speech) speechVoices = speech.getVoices();
-    }
-
-    refreshSpeechVoices();
-    if (speech) speech.addEventListener?.("voiceschanged", refreshSpeechVoices);
-
-    function unlockSpeech() {
-      if (!speech) return;
-      refreshSpeechVoices();
-      // Chrome leaves the queue paused after cancel(); Safari needs a resume too.
-      if (speech.paused) speech.resume();
-      if (speechPrimed) return;
-      speechPrimed = true;
-      // Safari/iOS only allow an utterance that starts inside a gesture, and the
-      // lines below are triggered by hovering. Spend one silent utterance here.
-      try {
-        const primer = new SpeechSynthesisUtterance(" ");
-        primer.lang = "en-US";
-        primer.volume = 0;
-        currentUtterance = primer;
-        speech.speak(primer);
-      } catch (error) {
-        /* speech is optional */
-      }
-    }
-
-    function hushSpeech() {
-      if (!speech) return;
-      try {
-        speech.cancel();
-      } catch (error) {
-        /* ignore */
-      }
-      currentUtterance = null;
-      santaTalking = false;
-    }
-
-    window.addEventListener("pointerdown", unlockSpeech, { once: true, passive: true });
-
-    function speak(text, options = {}) {
-      if (!speech) return false;
-      // "Sound off" means silent: the speaker button mutes the voices too.
-      if (!musicOn) return false;
-      refreshSpeechVoices();
-      if (speech.paused) speech.resume();
-
-      const busy = speech.speaking || speech.pending;
-      // Hover chatter must not cut Santa off mid ho-ho-ho.
-      if (busy && !options.interrupt) return false;
-
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "en-US";
-      utterance.pitch = options.pitch ?? 1;
-      utterance.rate = options.rate ?? 1;
-      utterance.volume = options.volume ?? 0.9;
-
-      const preferred =
-        options.pitch < 1
-          ? speechVoices.find(
-              (voice) => /^en/i.test(voice.lang) && /male|david|alex|fred|guy|mark|george/i.test(voice.name)
-            )
-          : speechVoices.find(
-              (voice) => /^en/i.test(voice.lang) && /female|zira|samantha|karen|aria|susan|hazel/i.test(voice.name)
-            );
-      const english = speechVoices.find((voice) => /^en/i.test(voice.lang));
-      if (preferred) utterance.voice = preferred;
-      else if (english) utterance.voice = english;
-
-      currentUtterance = utterance;
-
-      let finished = false;
-      let timer = 0;
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        window.clearTimeout(timer);
-        if (currentUtterance === utterance) currentUtterance = null;
-        if (options.onEnd) options.onEnd();
-      };
-
-      utterance.onstart = () => {
-        if (options.onStart) options.onStart();
-      };
-      utterance.onend = finish;
-      utterance.onerror = finish;
-      timer = window.setTimeout(finish, (options.fallback ?? 4200) + 150);
-
-      const start = () => {
-        // The user may have muted during the 60ms deferral.
-        if (!musicOn) {
-          finish();
-          return;
-        }
-        try {
-          if (busy && (speech.speaking || speech.pending)) speech.cancel();
-          speech.speak(utterance);
-        } catch (error) {
-          finish();
-        }
-      };
-      // Chrome silently drops an utterance spoken in the same task as cancel().
-      if (busy) window.setTimeout(start, 60);
-      else start();
-      return true;
-    }
-
-    function speakSanta() {
-      if (santaTalking) return;
-      santaTalking = true;
-      const started = speak("Ho ho ho! Ha-ha! Merry Christmas!", {
-        pitch: 0.94,
-        rate: 1.34,
-        volume: 1,
-        fallback: 3000,
-        interrupt: true,
-        onEnd: () => {
-          santaTalking = false;
-        }
-      });
-      // No engine, or still muted: never leave Santa stuck mid-wave forever.
-      if (!started) santaTalking = false;
-    }
 
     function projectToScreen(position, out) {
       projectedPoint.copy(position).project(camera);
@@ -3317,14 +2942,8 @@
             item.baseRotY + Math.sin(time * 3 + item.phase) * 0.06 * e;
 
           const nowSpeech = performance.now();
-          if (e > 0.5 && nowSpeech > (item.nextSpeak || 0)) {
+          if (e > 0.5 && nowSpeech > (item.nextSpeak || 0) && sound.greet('ginger')) {
             item.nextSpeak = nowSpeech + 8000;
-            speak("Hi! Merry Christmas!", {
-              pitch: 1.7,
-              rate: 1.05,
-              volume: 0.95,
-              fallback: 3000
-            });
           }
         } else if (item.type === "gift") {
           item.parts.lidPivot.rotation.x = -1.0 * e;
@@ -3379,12 +2998,11 @@
       santaShadow.scale.setScalar(santaScale / santaBaseScale);
 
       const now = performance.now();
-      if (target > 0.3 && !santaTalking && now > santaCooldown) {
+      if (target > 0.3 && now > santaCooldown && sound.greet('santa')) {
         santaCooldown = now + 9000;
-        speakSanta();
       }
 
-      const talk = santaTalking ? 1 : 0;
+      const talk = sound.santaTalking ? 1 : 0;
       const wave = Math.max(santaEnergy * 0.92, talk * 0.55);
 
       santaRightArm.rotation.z = 2.0 * wave + Math.sin(time * 9) * 0.1 * talk;
@@ -3583,7 +3201,7 @@
           return topperEnergy;
         },
         get santaTalking() {
-          return santaTalking;
+          return sound.santaTalking;
         }
       }
     };

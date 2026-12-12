@@ -19,7 +19,7 @@ Requires WebGL. A `fatal` panel explains what to do if it is unavailable.
 
 - **Drag / scroll** — orbit and zoom around the tree (`vendor/OrbitControls.js`).
 - **Move the cursor over the tree** — wake the ornaments, lights and gifts. Santa waves and says hello, the gingerbread men pipe up using bundled voice clips.
-- **Speaker button** (top right, or <kbd>M</kbd>) — sound on/off for *everything*: a looping music-box recording of "Silent Night" and two spoken greetings. Off by default. `sound.js` plays the MP3 files in `audio/` through one HTML audio player; character lines briefly interrupt the music, then it resumes.
+- **Speaker button** (top right, or <kbd>M</kbd>) — sound on/off for *everything*: a looping music-box recording of "Silent Night" and two spoken greetings. Sound starts automatically where allowed; if the browser blocks autoplay, click or tap the scene to start it. `sound.js` plays the MP3 files in `audio/` through one HTML audio player; character lines briefly interrupt the music, then it resumes.
 - `prefers-reduced-motion` is respected.
 
 ## Files

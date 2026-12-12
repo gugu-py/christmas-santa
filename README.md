@@ -18,8 +18,8 @@ Requires WebGL. A `fatal` panel explains what to do if it is unavailable.
 ## Interactions
 
 - **Drag / scroll** — orbit and zoom around the tree (`vendor/OrbitControls.js`).
-- **Move the cursor over the tree** — wake the ornaments, lights and gifts.
-- **Speaker button** (top right) — toggle a soft, synthesized "Silent Night" music box (Web Audio; nothing is downloaded).
+- **Move the cursor over the tree** — wake the ornaments, lights and gifts. Santa waves and says hello, the gingerbread men pipe up (Web Speech API).
+- **Speaker button** (top right, or <kbd>M</kbd>) — sound on/off for *everything*: a soft, synthesized "Silent Night" music box (Web Audio, nothing downloaded) plus the voices. Off by default; the first click also unlocks speech synthesis so hover lines are allowed on Safari/iOS.
 - `prefers-reduced-motion` is respected.
 
 ## Files

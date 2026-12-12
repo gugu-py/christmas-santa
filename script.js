@@ -2783,15 +2783,19 @@
     let audio = null;
     let master = null;
     let musicOn = false;
-    let voices = [];
-    let loopTimer = 0;
+    let voices = [];       // { node, endsAt } for every oscillator in the carol
+    let nextLoopAt = 0;    // audio-clock time the next pass of the carol starts
+    let pumpTimer = 0;
     let stopTimer = 0;
+
+    const LOOKAHEAD = 2;     // seconds of music kept scheduled ahead of the clock
+    const MAX_VOICES = 900;  // ceiling for tracked oscillators, so the array can't grow forever
 
     function setSoundUI(on) {
       soundBtn.setAttribute("aria-pressed", String(on));
       soundBtn.setAttribute(
         "aria-label",
-        on ? "Sound on — pause soft Christmas music" : "Sound off — play soft Christmas music"
+        on ? "Sound on — mute music and voices" : "Sound off — play music and voices"
       );
       const label = soundBtn.querySelector(".sound-label");
       if (label) label.textContent = on ? "sound on" : "sound off";
@@ -2833,6 +2837,17 @@
       return audio;
     }
 
+    function track(node, endsAt) {
+      voices.push({ node, endsAt });
+      if (voices.length > MAX_VOICES) pruneVoices();
+    }
+
+    function pruneVoices() {
+      if (!audio) return;
+      const now = audio.currentTime;
+      voices = voices.filter((voice) => voice.endsAt > now);
+    }
+
     function musicBox(frequency, start, duration) {
       const oscillator = audio.createOscillator();
       const envelope = audio.createGain();
@@ -2845,7 +2860,7 @@
       envelope.connect(master);
       oscillator.start(start);
       oscillator.stop(start + duration + 0.05);
-      voices.push(oscillator);
+      track(oscillator, start + duration + 0.05);
 
       const shimmer = audio.createOscillator();
       const shimmerGain = audio.createGain();
@@ -2858,7 +2873,7 @@
       shimmerGain.connect(master);
       shimmer.start(start);
       shimmer.stop(start + duration + 0.05);
-      voices.push(shimmer);
+      track(shimmer, start + duration + 0.05);
     }
 
     function pad(frequencies, start, duration) {
@@ -2875,7 +2890,7 @@
         envelope.connect(master);
         oscillator.start(start);
         oscillator.stop(start + duration + 0.1);
-        voices.push(oscillator);
+        track(oscillator, start + duration + 0.1);
       }
     }
 
@@ -2894,11 +2909,18 @@
         }
       }
 
-      const total = (cursor - startTime) * 1000;
-      loopTimer = window.setTimeout(() => {
-        if (!musicOn) return;
-        scheduleCarol(audio.currentTime + 0.3);
-      }, Math.max(2000, total - 250));
+      nextLoopAt = cursor;
+    }
+
+    // A single look-ahead pump owns the loop instead of one long setTimeout per
+    // pass: timers are throttled in background tabs, so on wake we compare the
+    // audio clock with the schedule and pick up from "now" instead of the past.
+    function pump() {
+      if (!musicOn || !audio) return;
+      const now = audio.currentTime;
+      if (nextLoopAt < now - 0.05) nextLoopAt = now + 0.2;
+      if (nextLoopAt <= now + LOOKAHEAD) scheduleCarol(nextLoopAt);
+      pruneVoices();
     }
 
     function startMusic() {
@@ -2908,35 +2930,47 @@
       const now = audio.currentTime;
       master.gain.cancelScheduledValues(now);
       master.gain.setTargetAtTime(0.22, now, 0.3);
-      scheduleCarol(now + 0.25);
+      nextLoopAt = now + 0.25;
+      pump();
+      window.clearInterval(pumpTimer);
+      pumpTimer = window.setInterval(pump, 1000);
     }
 
     function stopMusic() {
       if (!audio || !musicOn) return;
       musicOn = false;
-      window.clearTimeout(loopTimer);
+      window.clearInterval(pumpTimer);
+      pumpTimer = 0;
       setSoundUI(false);
+      hushSpeech();
 
       const now = audio.currentTime;
       master.gain.cancelScheduledValues(now);
       master.gain.setTargetAtTime(0.0001, now, 0.25);
 
+      // Snapshot what is sounding right now. Iterating the live array would also
+      // stop notes scheduled by a restart inside the fade, leaving silence.
+      const doomed = voices;
+      voices = [];
       window.clearTimeout(stopTimer);
       stopTimer = window.setTimeout(() => {
-        for (const voice of voices) {
+        stopTimer = 0;
+        for (const voice of doomed) {
           try {
-            voice.stop();
+            voice.node.stop();
           } catch (error) {
             /* already stopped */
           }
         }
-        voices = [];
       }, 900);
     }
 
     function toggleMusic() {
       if (musicOn) stopMusic();
-      else startMusic();
+      else {
+        unlockSpeech();
+        startMusic();
+      }
     }
 
     soundBtn.addEventListener("click", toggleMusic);
@@ -3009,6 +3043,8 @@
 
     const speech = window.speechSynthesis || null;
     let speechVoices = [];
+    let currentUtterance = null; // Chrome drops queued utterances that get collected
+    let speechPrimed = false;
     let santaTalking = false;
     let santaEnergy = 0;
     let santaCooldown = 0;
@@ -3023,19 +3059,46 @@
     function unlockSpeech() {
       if (!speech) return;
       refreshSpeechVoices();
+      // Chrome leaves the queue paused after cancel(); Safari needs a resume too.
       if (speech.paused) speech.resume();
+      if (speechPrimed) return;
+      speechPrimed = true;
+      // Safari/iOS only allow an utterance that starts inside a gesture, and the
+      // lines below are triggered by hovering. Spend one silent utterance here.
+      try {
+        const primer = new SpeechSynthesisUtterance(" ");
+        primer.lang = "en-US";
+        primer.volume = 0;
+        currentUtterance = primer;
+        speech.speak(primer);
+      } catch (error) {
+        /* speech is optional */
+      }
+    }
+
+    function hushSpeech() {
+      if (!speech) return;
+      try {
+        speech.cancel();
+      } catch (error) {
+        /* ignore */
+      }
+      currentUtterance = null;
+      santaTalking = false;
     }
 
     window.addEventListener("pointerdown", unlockSpeech, { once: true, passive: true });
 
     function speak(text, options = {}) {
       if (!speech) return false;
+      // "Sound off" means silent: the speaker button mutes the voices too.
+      if (!musicOn) return false;
       refreshSpeechVoices();
-      try {
-        speech.cancel();
-      } catch (error) {
-        /* ignore */
-      }
+      if (speech.paused) speech.resume();
+
+      const busy = speech.speaking || speech.pending;
+      // Hover chatter must not cut Santa off mid ho-ho-ho.
+      if (busy && !options.interrupt) return false;
 
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = "en-US";
@@ -3055,12 +3118,15 @@
       if (preferred) utterance.voice = preferred;
       else if (english) utterance.voice = english;
 
+      currentUtterance = utterance;
+
       let finished = false;
       let timer = 0;
       const finish = () => {
         if (finished) return;
         finished = true;
         window.clearTimeout(timer);
+        if (currentUtterance === utterance) currentUtterance = null;
         if (options.onEnd) options.onEnd();
       };
 
@@ -3069,28 +3135,42 @@
       };
       utterance.onend = finish;
       utterance.onerror = finish;
-      timer = window.setTimeout(finish, options.fallback ?? 4200);
+      timer = window.setTimeout(finish, (options.fallback ?? 4200) + 150);
 
-      try {
-        speech.speak(utterance);
-      } catch (error) {
-        finish();
-      }
+      const start = () => {
+        // The user may have muted during the 60ms deferral.
+        if (!musicOn) {
+          finish();
+          return;
+        }
+        try {
+          if (busy && (speech.speaking || speech.pending)) speech.cancel();
+          speech.speak(utterance);
+        } catch (error) {
+          finish();
+        }
+      };
+      // Chrome silently drops an utterance spoken in the same task as cancel().
+      if (busy) window.setTimeout(start, 60);
+      else start();
       return true;
     }
 
     function speakSanta() {
       if (santaTalking) return;
       santaTalking = true;
-      speak("Ho ho ho! Ha-ha! Merry Christmas!", {
+      const started = speak("Ho ho ho! Ha-ha! Merry Christmas!", {
         pitch: 0.94,
         rate: 1.34,
         volume: 1,
         fallback: 3000,
+        interrupt: true,
         onEnd: () => {
           santaTalking = false;
         }
       });
+      // No engine, or still muted: never leave Santa stuck mid-wave forever.
+      if (!started) santaTalking = false;
     }
 
     function projectToScreen(position, out) {
